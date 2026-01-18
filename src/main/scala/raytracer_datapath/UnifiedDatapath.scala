@@ -254,6 +254,39 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
           }
         }
       }
+      is(UnifiedDatapathOpCode.OpManhattan) {
+        if (p.support_euclidean.isDefined) {
+          assert(intake.vec_a.length == p.support_euclidean.get)
+
+          val _dest = emit.vec_a.getElements
+          val _src1 = intake.vec_a.getElements
+          val _src2 = intake.vec_b.getElements
+          val _mask = intake.vec_mask(0).asBools
+
+          assert(_dest.length <= fu_list.length)
+          assert(_mask.length == _dest.length)
+
+          (_src1 zip _src2 zip _dest zip fu_list zip _mask) foreach {
+            case ((((_1, _2), _3), fu), m) =>
+              fu.io.subOp := true.B
+              fu.io.a := _1
+              fu.io.b := _2
+              val diff = fu.io.out
+
+              val is_neg = diff(32, 31) === "b10".U || diff(32, 31) === "b11".U
+
+              val fu_reverse = Module(new AddRecFN(8, 24))
+              fu_reverse.io.subOp := true.B
+              fu_reverse.io.a := _2
+              fu_reverse.io.b := _1
+              
+              fu_reverse.io.roundingMode := _rounding_rule
+              fu_reverse.io.detectTininess := _tininess_rule
+
+              _3 := Mux(m, Mux(is_neg, fu_reverse.io.out, diff), _zero_RecFN)
+          }
+        }
+      }
       is(UnifiedDatapathOpCode.OpAngular) {
         if (p.support_euclidean.isDefined) {
           assert(intake.vec_a.length == p.support_euclidean.get)
@@ -427,6 +460,8 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
             // TODO: handle exception flags!
           }
         }
+      }
+      is(UnifiedDatapathOpCode.OpManhattan) {
       }
       is(UnifiedDatapathOpCode.OpAngular) {
         if (p.support_euclidean.isDefined) {
@@ -658,6 +693,24 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
           }
         }
       }
+      is(UnifiedDatapathOpCode.OpManhattan) {
+        if (p.support_euclidean.isDefined) {
+          assert(intake.vec_a.length == p.support_euclidean.get)
+
+          // we add a(idx) and a(idx+8), output the result to a(idx)
+          val _dest = emit.vec_a.take(8)
+          val _src1 = intake.vec_a.take(8)
+          val _src2 = intake.vec_a.drop(8)
+          assert(_dest.length <= fu_list.length)
+          (_src1 zip _src2 zip _dest zip fu_list).foreach {
+            case (((_1, _2), _3), fu) =>
+              fu.io.a := _1
+              fu.io.b := _2
+              _3 := fu.io.out
+              fu.io.subOp := false.B
+          }
+        }
+      }
       is(UnifiedDatapathOpCode.OpAngular) {
         if (p.support_euclidean.isDefined) {
           assert(intake.vec_a.length == p.support_euclidean.get)
@@ -737,6 +790,7 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
       }
       is(UnifiedDatapathOpCode.OpQuadbox) {}
       is(UnifiedDatapathOpCode.OpEuclidean) {}
+      is(UnifiedDatapathOpCode.OpManhattan) {}
       is(UnifiedDatapathOpCode.OpAngular) {}
     }
 
@@ -792,6 +846,27 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
       }
       is(UnifiedDatapathOpCode.OpQuadbox) {}
       is(UnifiedDatapathOpCode.OpEuclidean) {
+        if (p.support_euclidean.isDefined) {
+          assert(intake.vec_a.length == p.support_euclidean.get)
+
+          // we add a(idx) and a(idx+4), output the result to a(idx)
+          val _dest = emit.vec_a.take(4)
+          val _src1 = intake.vec_a.take(4)
+          val _src2 = intake.vec_a.drop(4)
+          assert(_dest.length <= fu_list.length)
+
+          // the zipped seq will be limited in length by the shorted component,
+          // so it's 4 elements long
+          (_src1 zip _src2 zip _dest zip fu_list).foreach {
+            case (((_1, _2), _3), fu) =>
+              fu.io.a := _1
+              fu.io.b := _2
+              _3 := fu.io.out
+              fu.io.subOp := false.B
+          }
+        }
+      }
+      is(UnifiedDatapathOpCode.OpManhattan) {
         if (p.support_euclidean.isDefined) {
           assert(intake.vec_a.length == p.support_euclidean.get)
 
@@ -882,6 +957,7 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
       }
       is(UnifiedDatapathOpCode.OpQuadbox) {}
       is(UnifiedDatapathOpCode.OpEuclidean) {}
+      is(UnifiedDatapathOpCode.OpManhattan) {}
       is(UnifiedDatapathOpCode.OpAngular) {}
     }
 
@@ -924,6 +1000,27 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
       }
       is(UnifiedDatapathOpCode.OpQuadbox) {}
       is(UnifiedDatapathOpCode.OpEuclidean) {
+        if (p.support_euclidean.isDefined) {
+          assert(intake.vec_a.length == p.support_euclidean.get)
+
+          // we add a(idx) and a(idx+2), output the result to a(idx)
+          val _dest = emit.vec_a.take(2)
+          val _src1 = intake.vec_a.take(2)
+          val _src2 = intake.vec_a.drop(2)
+          assert(_dest.length <= fu_list.length)
+
+          // the zipped seq will be limited in length by the shortest component,
+          // so it's 2 elements long
+          (_src1 zip _src2 zip _dest zip fu_list).foreach {
+            case (((_1, _2), _3), fu) =>
+              fu.io.a := _1
+              fu.io.b := _2
+              _3 := fu.io.out
+              fu.io.subOp := false.B
+          }
+        }
+      }
+      is(UnifiedDatapathOpCode.OpManhattan) {
         if (p.support_euclidean.isDefined) {
           assert(intake.vec_a.length == p.support_euclidean.get)
 
@@ -1016,6 +1113,27 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
       }
       is(UnifiedDatapathOpCode.OpQuadbox) {}
       is(UnifiedDatapathOpCode.OpEuclidean) {
+        if (p.support_euclidean.isDefined) {
+          assert(intake.vec_a.length == p.support_euclidean.get)
+
+          // we add a(idx) and a(idx+1), output the result to a(idx)
+          val _dest = emit.vec_a.take(1)
+          val _src1 = intake.vec_a.take(1)
+          val _src2 = intake.vec_a.drop(1)
+          assert(_dest.length <= fu_list.length)
+
+          // the zipped seq will be limited in length by the shortest component,
+          // so it's 1 elements long
+          (_src1 zip _src2 zip _dest zip fu_list).foreach {
+            case (((_1, _2), _3), fu) =>
+              fu.io.a := _1
+              fu.io.b := _2
+              _3 := fu.io.out
+              fu.io.subOp := false.B
+          }
+        }
+      }
+      is(UnifiedDatapathOpCode.OpManhattan) {
         if (p.support_euclidean.isDefined) {
           assert(intake.vec_a.length == p.support_euclidean.get)
 
@@ -1163,6 +1281,26 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
           }
         }
       }
+      is(UnifiedDatapathOpCode.OpManhattan) {
+        if (p.support_euclidean.isDefined) {
+          assert(p.support_euclidean.get == intake.vec_a.length)
+          val accumulator = RegInit(0.U.asTypeOf(intake.vec_a(0)))
+          val accum_adder = Module(new AddRecFN(8, 24))
+          accum_adder.io.a := accumulator
+          accum_adder.io.b := intake.vec_a(0)
+          accum_adder.io.subOp := false.B
+          accum_adder.io.detectTininess := _tininess_rule
+          accum_adder.io.roundingMode := _rounding_rule
+
+          emit.vec_accum_val(0) := accum_adder.io.out
+
+          when(intake.vec_reset_accum(0)) {
+            accumulator := 0.U
+          }.otherwise {
+            accumulator := accum_adder.io.out
+          }
+        }
+      }
       is(UnifiedDatapathOpCode.OpAngular) {}
     }
 
@@ -1223,12 +1361,32 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
         if (p.support_euclidean.isDefined) {
           println("datapath supports euclidean!")
           for (idx <- 0 until p.support_euclidean.get) {
-            output.vec_a(idx) := recFNFromFN(8, 24, Mux(input.opcode===UnifiedDatapathOpCode.OpAngular || input.opcode===UnifiedDatapathOpCode.OpEuclidean , input.euclidean_a(idx), 0.U))
-            output.vec_b(idx) := recFNFromFN(8, 24, Mux(input.opcode===UnifiedDatapathOpCode.OpAngular || input.opcode===UnifiedDatapathOpCode.OpEuclidean , input.euclidean_b(idx), 0.U))
+            output.vec_a(idx) := recFNFromFN(8, 24, Mux(input.opcode === UnifiedDatapathOpCode.OpEuclidean ||
+                                                        input.opcode === UnifiedDatapathOpCode.OpAngular ||
+                                                        input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                                        Mux(
+                                                          input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                                          input.manhattan_a(idx),
+                                                          input.euclidean_a(idx)
+                                                        ), 0.U))
+            output.vec_b(idx) := recFNFromFN(8, 24, Mux(input.opcode === UnifiedDatapathOpCode.OpEuclidean ||
+                                                        input.opcode === UnifiedDatapathOpCode.OpAngular ||
+                                                        input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                                        Mux(
+                                                          input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                                          input.manhattan_b(idx),
+                                                          input.euclidean_b(idx)
+                                                        ), 0.U))
           }
           // the two signals (vec_mask and vec_reset_accum) are Vec(1, XXX)
-          output.vec_mask := input.euclidean_mask
-          output.vec_reset_accum := input.euclidean_reset_accum
+          output.vec_mask := Mux(input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                  input.manhattan_mask,
+                                  input.euclidean_mask
+                                )
+          output.vec_reset_accum := Mux(input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                        input.manhattan_reset_accum,
+                                        input.euclidean_reset_accum
+                                      )
         } else println("datapath does not support euclidean!")
         output
       }
@@ -1264,6 +1422,12 @@ class UnifiedDatapath(p: RaytracerParams) extends Module {
           )
           output.euclidean_reset_accum(0) := input.vec_reset_accum(0)
 
+          output.manhattan_accumulator(0) := fNFromRecFN(
+            8, 
+            24, 
+            input.vec_accum_val(0)
+          )
+          output.manhattan_reset_accum(0) := input.vec_reset_accum(0)
           // angular
           output.angular_dot_product(0) := fNFromRecFN(
             8,

@@ -13,6 +13,7 @@ object SW_Opcode extends Enumeration {
   val SW_OpQuadbox = Value(2)
   val SW_OpEuclidean = Value(4)
   val SW_OpAngular = Value(8)
+  val SW_OpManhattan = Value(16)
 }
 
 import SW_Opcode._
@@ -144,6 +145,16 @@ class SW_Vector(val elements: Seq[Float]) {
       .reduce(_ + _)
   }
 
+    def calc_manhattan(other: SW_Vector): Float = {
+    assert(other.dim == dim)
+    elements
+      .zip(other.get_elements())
+      .map { case (a, b) =>
+        math.abs(a - b)
+      }
+      .reduce(_ + _)
+  }
+
   def calc_dot_product(other: SW_Vector): Float = {
     assert(other.dim == dim)
     elements
@@ -266,6 +277,45 @@ object get_euclidean_job_seq_from_vec_pair {
 
     job_seq((vec_a.get_elements(), vec_b.get_elements()))
 
+  }
+}
+
+object get_manhattan_job_seq_from_vec_pair {
+  def generate_mask(n: Int): Int = get_euclidean_job_seq_from_vec_pair.generate_mask(n)
+
+  def apply(
+      vec_a: SW_Vector,
+      vec_b: SW_Vector
+  ): Seq[SW_EnhancedCombinedData] = {
+    assert(vec_b.dim == vec_a.dim, "Vectors must have the same dimension")
+    import scala.math._
+    val beats: Int = (vec_a.dim / 16.0f).ceil.toInt
+
+    def job_seq(
+        vec_pair: (Seq[Float], Seq[Float])
+    ): Seq[SW_EnhancedCombinedData] = vec_pair match {
+      case (Nil, Nil) => Nil
+      case _ =>
+        val (vec_a_first_beat, vec_a_remaining) = vec_pair._1.splitAt(16)
+        val (vec_b_first_beat, vec_b_remaining) = vec_pair._2.splitAt(16)
+        val last_beat = if (vec_pair._1.length <= 16) true else false
+        val vec_length = vec_a_first_beat.length
+
+        val one_job = SW_EnhancedCombinedData(
+          SW_Ray(float_3(0.0f, 0.0f, 0.0f), float_3(1.0f, 1.0f, 1.0f)),
+          Seq.fill(4)(SW_Box()),
+          SW_Triangle(),
+          SW_Opcode.SW_OpManhattan,
+          Some(16),
+          SW_Vector(vec_a_first_beat.padTo(16, 0.0f)),
+          SW_Vector(vec_b_first_beat.padTo(16, 0.0f)),
+          last_beat,
+          generate_mask(vec_length)
+        )
+        one_job +: job_seq((vec_a_remaining, vec_b_remaining))
+    }
+
+    job_seq((vec_a.get_elements(), vec_b.get_elements()))
   }
 }
 

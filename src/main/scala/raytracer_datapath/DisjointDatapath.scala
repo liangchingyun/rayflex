@@ -292,6 +292,25 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
           }
         }
       }
+      is(UnifiedDatapathOpCode.OpManhattan) {
+        if (p.support_euclidean.isDefined) {
+          assert(intake.vec_a.length == p.support_euclidean.get)
+
+          val _dest = emit.vec_a.getElements
+          val _src1 = intake.vec_a.getElements
+          val _src2 = intake.vec_b.getElements
+          val _mask = intake.vec_mask(0).asBools
+          (_src1 zip _src2 zip _dest zip fu_list zip _mask) foreach {
+            case ((((_1, _2), _3), fu), m) =>
+              fu.io.subOp := true.B
+              fu.io.a := _1
+              fu.io.b := _2
+              val diff = fu.io.out
+              val abs_diff = Cat(0.U(1.W), diff(31, 0))
+              _3 := Mux(m, abs_diff, _zero_RecFN)
+          }
+        }
+      }
     }
 
     emit
@@ -461,6 +480,8 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
             // TODO: handle exception flags!
           }
         }
+      }
+      is(UnifiedDatapathOpCode.OpManhattan) {
       }
       is(UnifiedDatapathOpCode.OpAngular) {
         if (p.support_euclidean.isDefined) {
@@ -1197,6 +1218,8 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
     val emit = Wire(new ExtendedPipelineBundle(p))
     emit := intake
 
+    val accumulator = RegInit(0.U.asTypeOf(intake.vec_a(0)))
+
     val comparator_fu_list = Seq.fill(5) {
       val fu = Module(new CompareRecFN(8, 24))
       fu.io.a := 0.U
@@ -1255,7 +1278,6 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
       is(UnifiedDatapathOpCode.OpEuclidean) {
         if (p.support_euclidean.isDefined) {
           assert(p.support_euclidean.get == intake.vec_a.length)
-          val accumulator = RegInit(0.U.asTypeOf(intake.vec_a(0)))
           val accum_adder = Module(new AddRecFN(8, 24))
           accum_adder.io.a := accumulator
           accum_adder.io.b := intake.vec_a(0)
@@ -1267,6 +1289,25 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
 
           // the accumulator is cleared on when intake.vec_reset_accum is
           // asserted
+          when(intake.vec_reset_accum(0)) {
+            accumulator := 0.U
+          }.otherwise {
+            accumulator := accum_adder.io.out
+          }
+        }
+      }
+      is(UnifiedDatapathOpCode.OpManhattan) {
+        if (p.support_euclidean.isDefined) {
+          val accum_adder = Module(new AddRecFN(8, 24))
+          accum_adder.io.a := accumulator
+          accum_adder.io.b := intake.vec_a(0)
+          accum_adder.io.subOp := false.B
+
+          accum_adder.io.detectTininess := _tininess_rule
+          accum_adder.io.roundingMode := _rounding_rule
+          
+          emit.vec_accum_val(0) := accum_adder.io.out
+
           when(intake.vec_reset_accum(0)) {
             accumulator := 0.U
           }.otherwise {
@@ -1333,15 +1374,33 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
           reg_o := AABBConvertFNtoRecFN(Mux(input.opcode===UnifiedDatapathOpCode.OpQuadbox, reg_i, 0.U.asTypeOf(reg_i)))
         }
         if (p.support_euclidean.isDefined) {
-          println("datapath supports euclidean!")
+          println("datapath supports euclidean & manhattan!")
           for (idx <- 0 until p.support_euclidean.get) {
-            output.vec_a(idx) := recFNFromFN(8, 24, Mux(input.opcode===UnifiedDatapathOpCode.OpAngular || input.opcode===UnifiedDatapathOpCode.OpEuclidean , input.euclidean_a(idx), 0.U))
-            output.vec_b(idx) := recFNFromFN(8, 24, Mux(input.opcode===UnifiedDatapathOpCode.OpAngular || input.opcode===UnifiedDatapathOpCode.OpEuclidean , input.euclidean_b(idx), 0.U))
+            output.vec_a(idx) := recFNFromFN(8, 24, Mux(input.opcode===UnifiedDatapathOpCode.OpEuclidean || 
+                                                        input.opcode===UnifiedDatapathOpCode.OpAngular || 
+                                                        input.opcode===UnifiedDatapathOpCode.OpManhattan , 
+                                                        Mux(
+                                                          input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                                          input.manhattan_a(idx),
+                                                          input.euclidean_a(idx)
+                                                        ), 0.U))                                  
+            output.vec_b(idx) := recFNFromFN(8, 24, Mux(input.opcode===UnifiedDatapathOpCode.OpEuclidean || 
+                                                        input.opcode===UnifiedDatapathOpCode.OpAngular ||
+                                                        input.opcode===UnifiedDatapathOpCode.OpManhattan,
+                                                        Mux(
+                                                          input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                                          input.manhattan_b(idx),
+                                                          input.euclidean_b(idx)
+                                                        ), 0.U))   
           }
           // the two signals (vec_mask and vec_reset_accum) are Vec(1, XXX)
-          output.vec_mask := input.euclidean_mask
-          output.vec_reset_accum := input.euclidean_reset_accum
-        } else println("datapath does not support euclidean!")
+          output.vec_mask := Mux(input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                input.manhattan_mask,
+                                input.euclidean_mask)
+          output.vec_reset_accum := Mux(input.opcode === UnifiedDatapathOpCode.OpManhattan,
+                                        input.manhattan_reset_accum,
+                                        input.euclidean_reset_accum)
+        } else println("datapath does not support euclidean or manhattan!")
         output
       }
     )
@@ -1376,6 +1435,13 @@ class DisjointDatapath(p: RaytracerParams) extends Module {
           )
           output.euclidean_reset_accum(0) := input.vec_reset_accum(0)
 
+          output.manhattan_accumulator(0) := fNFromRecFN(
+            8, 
+            24, 
+            input.vec_accum_val(0)
+          )
+            output.manhattan_reset_accum(0) := input.vec_reset_accum(0)
+          
           // angular
           output.angular_dot_product(0) := fNFromRecFN(
             8,

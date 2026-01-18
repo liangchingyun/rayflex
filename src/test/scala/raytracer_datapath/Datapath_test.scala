@@ -63,6 +63,7 @@ class Datapath_test extends AnyFreeSpec with ChiselScalatestTester {
 
   // Enables euclidean/angular mode
   val test_extended_euclidean_random = true
+  val test_extended_manhattan_random = true
   val test_extended_angular_random = true
   val test_extended_ray_box_random = true
   val test_extended_ray_triangle_random = true
@@ -229,6 +230,15 @@ class Datapath_test extends AnyFreeSpec with ChiselScalatestTester {
     )
   }
 
+  if (test_extended_manhattan_random) {
+
+    testManhattan(
+      s"extended manhattan test ${N_RANDOM_TEST}",
+      vec_a,
+      vec_b
+    )
+  }
+
   if (test_extended_angular_random) {
 
     testAngular(
@@ -305,6 +315,73 @@ class Datapath_test extends AnyFreeSpec with ChiselScalatestTester {
         println(s"worse normalzied diff is ${worst_normalized_diff}")
         if (PRINT_END_TIME) {
           println(s"test ends at time ${dut.clock.getStepCount}")
+        }
+      }
+  }
+
+  def testManhattan(
+      description: String,
+      seq_vec_a: Seq[SW_Vector],
+      seq_vec_b: Seq[SW_Vector]
+  ): Unit = description in {
+    val desc_substring: String = description
+      .replaceAll("[^0-9a-zA-Z]", "_")
+      .replaceAll(" ", "_")
+
+    val combined_data_list: List[SW_EnhancedCombinedData] = List.from {
+      (seq_vec_a zip seq_vec_b).flatMap { case (a, b) =>
+        get_manhattan_job_seq_from_vec_pair(a, b)  
+      }
+    }
+
+    val result_list = (seq_vec_a zip seq_vec_b).map { case (va, vb) =>
+      va.calc_manhattan(vb) 
+    }
+
+    var worst_normalized_diff = 0.0f
+
+    test(gen_baseline_or_extended_datapath(true))
+      .withAnnotations(
+        chisel_test_annotations("manhattan_" + true.toString() + "_disjoint_" + desc_substring) :++ {
+          if (dump_vcd_for_unified_test) { WriteVcdAnnotation :: Nil }
+          else { Nil }
+        }
+      )
+      .withChiselAnnotations(
+        chisel_test_chisel_annotations
+      ) { dut =>
+        dut.in.initSource().setSourceClock(dut.clock)
+        dut.out.initSink().setSinkClock(dut.clock)
+
+        fork {
+          dut.in.enqueueSeq(combined_data_list)
+        }.fork {
+          dut.out.ready.poke(true.B)
+          result_list.zipWithIndex.foreach { case (sw_sum, idx) =>
+            dut.out.waitForValid()
+
+            while (!dut.out.bits.manhattan_reset_accum.peek()(0).litToBoolean) {
+              val current_accum = bitsToFloat(dut.out.bits.manhattan_accumulator(0).peek())
+              dut.clock.step()
+              dut.out.waitForValid()
+            }
+
+            val hw_sum = bitsToFloat(dut.out.bits.manhattan_accumulator(0).peek())
+            val normalized_diff = if (sw_sum != 0.0f) {
+              abs(sw_sum - hw_sum) / sw_sum
+            } else {
+              abs(sw_sum - hw_sum)
+            }
+            if (normalized_diff > worst_normalized_diff)
+              worst_normalized_diff = normalized_diff
+
+            dut.clock.step()
+          }
+        }.join()
+
+        println(s"worst normalized diff for Manhattan is ${worst_normalized_diff}")
+        if (PRINT_END_TIME) {
+          println(s"test ends at time ${dut.exposed_time.peek().litValue}")
         }
       }
   }

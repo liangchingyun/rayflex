@@ -349,7 +349,12 @@ object RaytracerTestHelper {
           _.euclidean_reset_accum -> Vec.Lit(reset_accum.B),
 
           // assuming mask is always uniformly true
-          _.euclidean_mask -> Vec.Lit(vec_mask.U(16.W))
+          _.euclidean_mask -> Vec.Lit(vec_mask.U(16.W)),
+
+          _.manhattan_a -> Vec.Lit(vec_a_as_bits: _*),
+          _.manhattan_b -> Vec.Lit(vec_b_as_bits: _*),
+          _.manhattan_reset_accum -> Vec.Lit(reset_accum.B),
+          _.manhattan_mask -> Vec.Lit(vec_mask.U(16.W))
         )
     }
     retval

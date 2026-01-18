@@ -24,6 +24,8 @@ object UnifiedDatapathOpCode extends ChiselEnum {
   /// Calculate the dot product between a query point and a candidate point, and
   /// the squared magnitude of the candidate point.
   val OpAngular = Value(0x8.U)
+
+  val OpManhattan = Value(0x10.U)
 }
 
 class Float3(recorded_float: Boolean = false) extends Bundle {
@@ -133,6 +135,12 @@ class EnhancedInputBundle(
   val euclidean_reset_accum = Vec(if (_element_count > 0) 1 else 0, Bool())
   val euclidean_a = Vec(_element_count, Bits(_bit_width))
   val euclidean_b = Vec(_element_count, Bits(_bit_width))
+
+  val manhattan_mask = 
+    Vec(if (_element_count > 0) 1 else 0, Bits(_element_count.W))
+  val manhattan_reset_accum = Vec(if (_element_count > 0) 1 else 0, Bool())
+  val manhattan_a = Vec(_element_count, Bits(_bit_width))
+  val manhattan_b = Vec(_element_count, Bits(_bit_width))
 }
 
 class UnifiedDatapathOutput(recorded_float: Boolean = false) extends Bundle {
@@ -173,6 +181,10 @@ class EnhancedOutputBundle(
     Vec(if (_element_count > 0) 1 else 0, Bits(_bit_width))
   val angular_norm = Vec(if (_element_count > 0) 1 else 0, Bits(_bit_width))
   val angular_reset_accum = Vec(if (_element_count > 0) 1 else 0, Bool())
+
+  // Manhattan
+  val manhattan_accumulator = Vec(if (_element_count > 0) 1 else 0, Bits(_bit_width))
+  val manhattan_reset_accum = Vec(if (_element_count > 0) 1 else 0, Bool())
 }
 
 // Nothing more than this bundle needs to be passed between pipeline stages of
@@ -244,6 +256,19 @@ class ExtendedPipelineBundle(private val p: RaytracerParams)
 
     angular_bundle_wire
   }
+
+  def getManhattanJobBundleView(): ManhattanJobBundle = {
+    assert(
+      _elaborate_euclidean,
+      "ManhattanJobBundle must depend on Euclidean job support"
+    )
+    val manhattan_bundle_wire = Wire(new ManhattanJobBundle(p))
+    manhattan_bundle_wire.a := vec_a
+    manhattan_bundle_wire.b := vec_b
+    manhattan_bundle_wire.mask := vec_mask(0)
+    manhattan_bundle_wire.reset_accum := vec_reset_accum(0)
+    manhattan_bundle_wire
+  }
 }
 
 /// Here, the value held by p.support_euclidean represents twice the Angular
@@ -267,6 +292,19 @@ class AngularJobBundle(
   val angular_candidate = Vec(_angular_element_count, Bits(_bit_width))
   val angular_mask = Bits(_angular_element_count.W)
   val angular_reset_accum = Bool()
+}
+
+class ManhattanJobBundle(
+    private val p: RaytracerParams
+) extends Bundle {
+  val element_count = p.support_euclidean.getOrElse(0)
+
+  val _bit_width = if (p.internal_recorded_float) 33.W else 32.W
+
+  val a = Vec(element_count, Bits(_bit_width))
+  val b = Vec(element_count, Bits(_bit_width))
+  val mask = Bits(element_count.W)  
+  val reset_accum = Bool()
 }
 
 // Conversion circuits between 32-bit IEEE float and 33-bit recorded float
